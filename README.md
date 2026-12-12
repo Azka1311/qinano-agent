@@ -22,8 +22,13 @@ python3 qinano_demo.py              # summary for the project wallet
 python3 qinano_demo.py --address 0xYourWallet --save
 ```
 
-Standard library only, Python 3.9+. Sample output (live run, 12 Dec 2026 —
-full version in [`summaries/2026-12-12.md`](summaries/2026-12-12.md)):
+Standard library only, Python 3.9+. A [GitHub Actions workflow](.github/workflows/daily-summary.yml)
+runs the demo every morning (08:00 WIB) and commits the summary to
+[`summaries/`](summaries/), so the agent's daily work is visible in this repo.
+Task-check logic is covered by unit tests: `python3 -m unittest test_qinano_demo -v`.
+
+Sample output (live run, 12 Dec 2026 — full version in
+[`summaries/2026-12-12.md`](summaries/2026-12-12.md)):
 
 ```markdown
 # Qinano Agent — Daily Testnet Summary
