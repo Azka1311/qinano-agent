@@ -40,8 +40,8 @@ HEADERS = {
 }
 
 
-def http_json(url, payload=None, retries=2):
-    """GET (payload=None) or POST JSON, with a small retry for flaky testnet infra."""
+def http_json(url, payload=None, retries=4):
+    """GET (payload=None) or POST JSON, with retries for flaky testnet infra."""
     last_err = None
     for attempt in range(retries + 1):
         try:
@@ -54,7 +54,17 @@ def http_json(url, payload=None, retries=2):
                     # Some testnet RPCs close the connection mid-chunk even
                     # though the full JSON already arrived — use what we got.
                     body = err.partial
-                return json.loads(body.decode())
+                text = body.decode(errors="replace").strip()
+                if not text:
+                    raise ValueError("empty response body")
+                try:
+                    return json.loads(text)
+                except json.JSONDecodeError:
+                    # Tolerate stray bytes around the JSON object.
+                    start, end = text.find("{"), text.rfind("}")
+                    if start == -1 or end <= start:
+                        raise
+                    return json.loads(text[start:end + 1])
         except Exception as err:  # network hiccup, chunked-encoding quirk, ...
             last_err = err
             if attempt < retries:
@@ -112,9 +122,19 @@ def main():
     latest_ts = int(latest["timestamp"], 16)
     tx_count = len(latest.get("transactions", []))
 
-    older = get_block(max(0, latest_number - 100))
-    span = latest_number - int(older["number"], 16)
-    avg_block_time = (latest_ts - int(older["timestamp"], 16)) / span if span > 0 else 0
+    # Average block time is nice-to-have: if the RPC flakes on the older
+    # block lookup, report the rest instead of failing the whole summary.
+    span = 0
+    avg_block_time = None
+    for back in (100, 50, 10):
+        try:
+            older = get_block(max(0, latest_number - back))
+            span = latest_number - int(older["number"], 16)
+            if span > 0:
+                avg_block_time = (latest_ts - int(older["timestamp"], 16)) / span
+            break
+        except RuntimeError:
+            continue
 
     gas_price_gwei = int(rpc("eth_gasPrice", []), 16) / 1e9
     balance_qms = int(rpc("eth_getBalance", [args.address, "latest"]), 16) / 1e18
@@ -137,7 +157,11 @@ def main():
         "",
         "## Network status",
         f"- Latest block: **{latest_number:,}** (mined ~{block_age}s ago, {tx_count} tx in block)",
-        f"- Average block time (last {span} blocks): **{avg_block_time:.1f}s**",
+        (
+            f"- Average block time (last {span} blocks): **{avg_block_time:.1f}s**"
+            if avg_block_time is not None
+            else "- Average block time: unavailable (RPC flaked on older-block lookup)"
+        ),
         f"- Gas price: **{gas_price_gwei:.4f} gwei** (paid in test QMS)",
         "",
         "## Wallet check (read-only)",
